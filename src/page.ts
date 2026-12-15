@@ -205,8 +205,11 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 #modal p { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
 #modal textarea { min-height: 64px; margin-bottom: 12px; }
 #modal .row { display: flex; gap: 8px; justify-content: flex-end; }
-.flash { animation: flashfade 1.6s ease-out; }
-@keyframes flashfade { 0% { background-color: var(--suggestion-bg); } 100% { background-color: transparent; } }
+.flash { animation: flashfade 2.4s ease-out; border-radius: 4px; }
+@keyframes flashfade {
+	0%, 60% { background-color: var(--suggestion-bg); outline: 2px solid var(--suggestion); }
+	100% { background-color: transparent; outline: 2px solid transparent; }
+}
 /* Done overlay */
 #done {
 	position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
@@ -444,8 +447,18 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 				bv.classList.toggle("active-v", prevVerdicts[pc.id] === "verified");
 				br.classList.toggle("active-r", prevVerdicts[pc.id] === "reopened");
 			}
-			bv.addEventListener("click", function () { prevVerdicts[pc.id] = "verified"; paint(); save(); });
-			br.addEventListener("click", function () { prevVerdicts[pc.id] = "reopened"; paint(); save(); });
+			bv.addEventListener("click", function () {
+				if (prevVerdicts[pc.id] === "verified") delete prevVerdicts[pc.id];
+				else prevVerdicts[pc.id] = "verified";
+				paint();
+				save();
+			});
+			br.addEventListener("click", function () {
+				if (prevVerdicts[pc.id] === "reopened") delete prevVerdicts[pc.id];
+				else prevVerdicts[pc.id] = "reopened";
+				paint();
+				save();
+			});
 			li.style.cursor = "pointer";
 			li.title = "Show where this was";
 			li.addEventListener("click", function (ev) {
