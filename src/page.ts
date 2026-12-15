@@ -192,6 +192,10 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 #prev-list .vbtn.active-r { background: var(--blocker); color: #fff; border-color: transparent; }
 #btn-accept-all { font-size: 11px; padding: 2px 10px; font-weight: 500; }
 #prev-list .yournote { color: var(--fg); font-size: 12px; margin-top: 2px; }
+#prev-list .inline-reopen { margin-top: 6px; }
+#prev-list .inline-reopen textarea { min-height: 48px; }
+#prev-list .inline-reopen .row { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+#prev-list .inline-reopen .row button { font-size: 11px; padding: 3px 10px; }
 /* Modal */
 #modal-overlay {
 	position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
@@ -443,7 +447,11 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 				'</div><div class="quote">"' + escapeHtml(truncate(pc.quotedText, 120)) + '"</div>' +
 				'<div class="text">' + escapeHtml(pc.comment) + "</div>" +
 				'<div class="claim">' + claimHtml(pc) + (prevVerdicts[pc.id] === "reopened" && prevNotes[pc.id] ? '<div class="yournote">You: ' + escapeHtml(prevNotes[pc.id]) + "</div>" : "") + "</div>" +
-				'<div class="vbtns"><button class="vbtn bv">✓ Fixed</button><button class="vbtn br">✕ Reopen</button></div>';
+				'<div class="vbtns"><button class="vbtn bv">✓ Fixed</button><button class="vbtn br">✕ Reopen</button></div>' +
+			'<div class="inline-reopen" style="display:none">' +
+			'<textarea class="reopen-note" placeholder="Why are you reopening? (the agent will see this)"></textarea>' +
+			'<div class="row"><button class="rb-cancel">Never mind</button><button class="rb-confirm primary">Reopen</button></div>' +
+			"</div>";
 			var bv = li.querySelector(".bv"), br = li.querySelector(".br");
 			function paint() {
 				bv.classList.toggle("active-v", prevVerdicts[pc.id] === "verified");
@@ -457,26 +465,28 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 				paint();
 				save();
 			});
+			var editor = li.querySelector(".inline-reopen");
+			var noteTa = li.querySelector(".reopen-note");
+			function hideEditor() { editor.style.display = "none"; noteTa.value = ""; }
 			br.addEventListener("click", function () {
 				if (prevVerdicts[pc.id] === "reopened") {
 					delete prevVerdicts[pc.id];
+					delete prevNotes[pc.id];
+					hideEditor();
 					paint();
 					save();
 					return;
 				}
-				showModal({
-					title: "Reopen this comment?",
-					body: "The agent's claim is rejected — tell it why so it can fix the right thing.",
-					reason: true,
-					yes: "Reopen",
-					no: "Never mind"
-				}).then(function (m) {
-					if (!m.confirmed) return;
-					prevVerdicts[pc.id] = "reopened";
-					if (m.reason) prevNotes[pc.id] = m.reason;
-					paint();
-					save();
-				});
+				editor.style.display = "";
+				noteTa.focus();
+			});
+			li.querySelector(".rb-cancel").addEventListener("click", hideEditor);
+			li.querySelector(".rb-confirm").addEventListener("click", function () {
+				prevVerdicts[pc.id] = "reopened";
+				if (noteTa.value.trim()) prevNotes[pc.id] = noteTa.value.trim();
+				hideEditor();
+				paint();
+				save();
 			});
 			li.style.cursor = "pointer";
 			li.title = "Show where this was";
