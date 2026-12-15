@@ -191,6 +191,7 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 #prev-list .vbtn.active-v { background: var(--primary-bg); color: #fff; border-color: transparent; }
 #prev-list .vbtn.active-r { background: var(--blocker); color: #fff; border-color: transparent; }
 #btn-accept-all { font-size: 11px; padding: 2px 10px; font-weight: 500; }
+#prev-list .yournote { color: var(--fg); font-size: 12px; margin-top: 2px; }
 /* Modal */
 #modal-overlay {
 	position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
@@ -336,6 +337,7 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 	// ----- previous round (review rounds) ---------------------------------------
 	var previous = boot.previous || [];
 	var prevVerdicts = {}; // id -> "verified" | "reopened"
+	var prevNotes = {}; // id -> reviewer reason (reopened)
 	var BS = String.fromCharCode(92);
 
 	function findQuoteRange(quoted) {
@@ -440,7 +442,7 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 				(lines ? '<span class="lines">' + lines + (pc.section ? " · " + escapeHtml(pc.section) : "") + "</span>" : "") +
 				'</div><div class="quote">"' + escapeHtml(truncate(pc.quotedText, 120)) + '"</div>' +
 				'<div class="text">' + escapeHtml(pc.comment) + "</div>" +
-				'<div class="claim">' + claimHtml(pc) + "</div>" +
+				'<div class="claim">' + claimHtml(pc) + (prevVerdicts[pc.id] === "reopened" && prevNotes[pc.id] ? '<div class="yournote">You: ' + escapeHtml(prevNotes[pc.id]) + "</div>" : "") + "</div>" +
 				'<div class="vbtns"><button class="vbtn bv">✓ Fixed</button><button class="vbtn br">✕ Reopen</button></div>';
 			var bv = li.querySelector(".bv"), br = li.querySelector(".br");
 			function paint() {
@@ -456,10 +458,25 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 				save();
 			});
 			br.addEventListener("click", function () {
-				if (prevVerdicts[pc.id] === "reopened") delete prevVerdicts[pc.id];
-				else prevVerdicts[pc.id] = "reopened";
-				paint();
-				save();
+				if (prevVerdicts[pc.id] === "reopened") {
+					delete prevVerdicts[pc.id];
+					paint();
+					save();
+					return;
+				}
+				showModal({
+					title: "Reopen this comment?",
+					body: "The agent's claim is rejected — tell it why so it can fix the right thing.",
+					reason: true,
+					yes: "Reopen",
+					no: "Never mind"
+				}).then(function (m) {
+					if (!m.confirmed) return;
+					prevVerdicts[pc.id] = "reopened";
+					if (m.reason) prevNotes[pc.id] = m.reason;
+					paint();
+					save();
+				});
 			});
 			li.style.cursor = "pointer";
 			li.title = "Show where this was";
@@ -520,7 +537,8 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 				comments: plain,
 				overall: document.getElementById("overall").value,
 				focusAnswers: focusAnswers,
-				prevVerdicts: prevVerdicts
+				prevVerdicts: prevVerdicts,
+				prevNotes: prevNotes
 			}));
 		} catch (e) { /* storage may be unavailable */ }
 	}
@@ -537,6 +555,7 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 				});
 			}
 			if (data.prevVerdicts) prevVerdicts = data.prevVerdicts;
+			if (data.prevNotes) prevNotes = data.prevNotes;
 			autoGrow(document.getElementById("overall"));
 			document.querySelectorAll(".focus-answer").forEach(function (ta) { autoGrow(ta); });
 			if (previous.length) renderPrevList();
@@ -782,7 +801,8 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 			comments: comments.map(function (c) {
 				return { id: c.id, severity: c.severity, lineStart: c.lineStart, lineEnd: c.lineEnd, quotedText: c.quotedText, comment: c.comment, section: c.section };
 			}),
-			previousVerdicts: Object.keys(prevVerdicts).length ? prevVerdicts : undefined
+			previousVerdicts: Object.keys(prevVerdicts).length ? prevVerdicts : undefined,
+			previousNotes: Object.keys(prevNotes).length ? prevNotes : undefined
 		};
 	}
 	function finish(title) {

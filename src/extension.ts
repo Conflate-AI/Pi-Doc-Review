@@ -134,10 +134,11 @@ function formatReconciliation(previous: PreviousComment[], outcome: ReviewOutcom
 		const claim = pc.agentClaim
 			? `agent claimed: ${pc.agentClaim.status}${pc.agentClaim.note ? ` (${pc.agentClaim.note})` : ""}`
 			: `no agent claim`;
+		const why = v === "reopened" && outcome.previousNotes?.[pc.id] ? `\n  Reopened because: ${outcome.previousNotes[pc.id]}` : ``;
 		lines.push(
 			`- [${marker}] [${pc.severity}] ${loc}${section} (${pc.id})`,
 			`  Original: "${truncate(pc.quotedText, 160)}" — ${truncate(pc.comment, 200)}`,
-			`  ${claim}`,
+			`  ${claim}${why}`,
 		);
 	});
 	return lines.join(`\n`);
@@ -283,6 +284,7 @@ export default function (pi: ExtensionAPI) {
 					comment: pc.comment,
 					agentClaim: pc.agentClaim,
 					verdict: outcome.previousVerdicts?.[pc.id] ?? ("unverified" as const),
+					reviewerNote: outcome.previousNotes?.[pc.id],
 				}));
 				saveRound(resolvedPath, {
 					round: roundNumber,

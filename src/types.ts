@@ -60,6 +60,8 @@ export interface ReviewRound {
 		comment: string;
 		agentClaim?: { status: ResolutionStatus; note?: string };
 		verdict: PreviousVerdict;
+		/** Why the reviewer reopened it (reopened items). */
+		reviewerNote?: string;
 	}>;
 }
 
@@ -74,6 +76,8 @@ export interface SubmitPayload {
 	comments?: Comment[];
 	/** Reviewer verdicts on previous-round comments (rounds ≥ 2). */
 	previousVerdicts?: Record<string, "verified" | "reopened">;
+	/** Reviewer's reason per reopened comment. */
+	previousNotes?: Record<string, string>;
 }
 
 /** Final state of one review session (what the tool promise resolves with). */
@@ -86,6 +90,8 @@ export interface ReviewOutcome {
 	contentHash?: string;
 	/** Reviewer verdicts on previous-round comments (rounds ≥ 2). */
 	previousVerdicts?: Record<string, "verified" | "reopened">;
+	/** Reviewer's reason per reopened comment. */
+	previousNotes?: Record<string, string>;
 }
 
 /** Status line shown in the TUI while the review is open. */

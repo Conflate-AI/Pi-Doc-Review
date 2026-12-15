@@ -207,6 +207,7 @@ export class ReviewServer {
 			comments: payload.comments,
 			contentHash: session.contentHash,
 			previousVerdicts: payload.previousVerdicts,
+			previousNotes: payload.previousNotes,
 		};
 
 		res.writeHead(200, { "content-type": "application/json" });
