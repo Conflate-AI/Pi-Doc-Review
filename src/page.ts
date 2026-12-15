@@ -496,6 +496,7 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 			list.appendChild(li);
 		});
 		document.getElementById("btn-accept-all").style.display = "";
+		updateButtons(); // verdict changes enable Submit
 	}
 
 	function buildPrevBox() {
