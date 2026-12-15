@@ -104,19 +104,44 @@ export function reAnchor(quotedText: string, source: string): { lineStart?: numb
 
 export type ResolutionClaim = { status: ResolutionStatus; note?: string };
 
-/** Map previous-round comments onto the current doc, attaching agent claims. */
+/** Map previous-round comments onto the current doc, attaching agent claims.
+ *
+ * Items reopened (or left unverified) in the previous round's reconciliation
+ * chain forward: they remain outstanding work even when the previous round
+ * added no new comments, and stay visible until the reviewer resolves them. */
 export function buildPreviousComments(
 	lastRound: ReviewRound,
 	source: string,
 	resolutions: Map<string, ResolutionClaim>,
 ): PreviousComment[] {
-	return lastRound.comments.map((c) => ({
+	interface Item {
+		id: string;
+		severity: PreviousComment["severity"];
+		quotedText: string;
+		comment: string;
+		section?: string;
+	}
+	const items: Item[] = lastRound.comments.map((c) => ({
 		id: c.id,
 		severity: c.severity,
 		quotedText: c.quotedText,
 		comment: c.comment,
 		section: c.section,
-		...reAnchor(c.quotedText, source),
-		agentClaim: resolutions.get(c.id),
+	}));
+	const inComments = new Set(lastRound.comments.map((c) => c.id));
+	for (const r of lastRound.previousReconciliation ?? []) {
+		const outstanding = r.verdict === "reopened" || r.verdict === "unverified";
+		if (outstanding && !inComments.has(r.id)) {
+			items.push({ id: r.id, severity: r.severity, quotedText: r.quotedText, comment: r.comment });
+		}
+	}
+	return items.map((item) => ({
+		id: item.id,
+		severity: item.severity,
+		quotedText: item.quotedText,
+		comment: item.comment,
+		section: item.section,
+		...reAnchor(item.quotedText, source),
+		agentClaim: resolutions.get(item.id),
 	}));
 }

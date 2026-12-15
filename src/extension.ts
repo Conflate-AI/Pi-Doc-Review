@@ -120,7 +120,11 @@ function formatReconciliation(previous: PreviousComment[], outcome: ReviewOutcom
 	previous.forEach((pc) => {
 		const v = verdicts[pc.id] ?? "unverified";
 		const marker =
-			v === "verified" ? "VERIFIED-FIXED" : v === "reopened" ? "REOPENED-NOT-FIXED" : "UNVERIFIED";
+			v === "verified"
+				? "VERIFIED-FIXED (no action)"
+				: v === "reopened"
+					? "REOPENED-NOT-FIXED (still outstanding — address in the next revision)"
+					: "UNVERIFIED (treat as not fixed unless the reviewer confirms otherwise)";
 		const loc = pc.lineStart
 			? pc.lineStart === pc.lineEnd
 				? `L${pc.lineStart}`
@@ -176,7 +180,8 @@ export default function (pi: ExtensionAPI) {
 			`Review rounds: if this doc was reviewed before, the previous round's comments appear in the result ` +
 			`under "Previous-round comments" — after fixing the doc, call review_doc again and pass ` +
 			`resolutions describing what you did about each previous comment (resolved / addressed-differently / carried-over); ` +
-			`the reviewer verifies those claims in the UI. ` +
+			`the reviewer verifies those claims in the UI. Reopened or unverified comments remain outstanding — ` +
+				`address them in the next revision. ` +
 			`IMPORTANT: on a cancelled result, stop and wait for the user's next instruction — do not retry or revise unless asked. ` +
 			`This tool blocks until the user acts; there is no timeout.`,
 		promptSnippet: `Review a markdown document in the browser and return the user's inline comments and verdict`,

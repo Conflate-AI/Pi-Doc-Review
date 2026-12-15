@@ -102,4 +102,35 @@ describe("buildPreviousComments", () => {
 		expect(prev[1].lineStart).toBeUndefined();
 		expect(prev[1].agentClaim).toBeUndefined();
 	});
+
+	it("chains reopened items forward when the previous round has no new comments", () => {
+		const { docPath } = makeDoc("chain.md", "# T\n\nstill broken text\n");
+		const last: ReviewRound = {
+			round: 4,
+			timestamp: "2026-01-01T00:00:00Z",
+			docHash: "h4",
+			comments: [],
+			previousReconciliation: [
+				{
+					id: "c-open",
+					severity: "blocker",
+					quotedText: "still broken text",
+					comment: "this is broken",
+					verdict: "reopened",
+				},
+				{
+					id: "c-verified",
+					severity: "suggestion",
+					quotedText: "gone forever",
+					comment: "was fine",
+					verdict: "verified",
+				},
+			],
+		};
+		const prev = buildPreviousComments(last, "# T\n\nstill broken text\n", new Map());
+		// only the reopened item chains forward; verified ones are settled
+		expect(prev).toHaveLength(1);
+		expect(prev[0].id).toBe("c-open");
+		expect(prev[0].lineStart).toBe(3);
+	});
 });

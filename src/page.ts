@@ -447,6 +447,8 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 				bv.classList.toggle("active-v", prevVerdicts[pc.id] === "verified");
 				br.classList.toggle("active-r", prevVerdicts[pc.id] === "reopened");
 			}
+			bv.title = "Confirm: the agent fixed this";
+			br.title = "Reject the claim — still needs work";
 			bv.addEventListener("click", function () {
 				if (prevVerdicts[pc.id] === "verified") delete prevVerdicts[pc.id];
 				else prevVerdicts[pc.id] = "verified";
