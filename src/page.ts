@@ -461,24 +461,22 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 			br.title = "Reject the claim — still needs work";
 			bv.addEventListener("click", function () {
 				if (prevVerdicts[pc.id] === "verified") delete prevVerdicts[pc.id];
-				else prevVerdicts[pc.id] = "verified";
+				else {
+					prevVerdicts[pc.id] = "verified";
+					delete prevNotes[pc.id]; // cancelling a reopen clears its reason
+				}
 				save();
 				renderPrevList();
 			});
 			var editor = li.querySelector(".inline-reopen");
 			var noteTa = li.querySelector(".reopen-note");
-			function hideEditor() { editor.style.display = "none"; noteTa.value = ""; }
-			br.addEventListener("click", function () {
-				if (prevVerdicts[pc.id] === "reopened") {
-					delete prevVerdicts[pc.id];
-					delete prevNotes[pc.id];
-					save();
-					renderPrevList();
-					return;
-				}
+			function hideEditor() { editor.style.display = "none"; }
+			function showEditor() {
 				editor.style.display = "";
+				noteTa.value = prevNotes[pc.id] || ""; // editable: pre-filled with existing reason
 				noteTa.focus();
-			});
+			}
+			br.addEventListener("click", showEditor);
 			li.querySelector(".rb-cancel").addEventListener("click", hideEditor);
 			li.querySelector(".rb-confirm").addEventListener("click", function () {
 				prevVerdicts[pc.id] = "reopened";
@@ -486,6 +484,8 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 				save();
 				renderPrevList();
 			});
+			// re-show editor pre-filled when the comment is already reopened and
+			// the card re-rendered (the You: line shows the saved note)
 			li.style.cursor = "pointer";
 			li.title = "Show where this was";
 			li.addEventListener("click", function (ev) {
