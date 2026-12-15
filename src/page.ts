@@ -349,7 +349,10 @@ button.approve:hover { background: var(--approve-bg-hover); }
 		});
 		box.innerHTML = html;
 		box.querySelectorAll("textarea").forEach(function (ta) {
-			ta.addEventListener("input", save);
+			ta.addEventListener("input", function () {
+				updateButtons();
+				save();
+			});
 		});
 	}
 
@@ -514,7 +517,10 @@ button.approve:hover { background: var(--approve-bg-hover); }
 	}
 	function updateButtons() {
 		var hasOverall = document.getElementById("overall").value.trim().length > 0;
-		document.getElementById("btn-submit").disabled = comments.length === 0 && !hasOverall;
+		var hasFocus = Array.prototype.some.call(document.querySelectorAll(".focus-answer"), function (ta) {
+			return ta.value.trim().length > 0;
+		});
+		document.getElementById("btn-submit").disabled = comments.length === 0 && !hasOverall && !hasFocus;
 	}
 	document.getElementById("overall").addEventListener("input", function () {
 		updateButtons();
