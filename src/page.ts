@@ -334,6 +334,8 @@ button.approve:hover { background: var(--approve-bg-hover); }
 					if (ta) ta.value = data.focusAnswers[q];
 				});
 			}
+			autoGrow(document.getElementById("overall"));
+			document.querySelectorAll(".focus-answer").forEach(function (ta) { autoGrow(ta); });
 			(data.comments || []).forEach(function (c) { addComment(c, null); });
 		} catch (e) { /* ignore corrupt state */ }
 	}
@@ -349,7 +351,9 @@ button.approve:hover { background: var(--approve-bg-hover); }
 		});
 		box.innerHTML = html;
 		box.querySelectorAll("textarea").forEach(function (ta) {
+			autoGrow(ta);
 			ta.addEventListener("input", function () {
+				autoGrow(ta);
 				updateButtons();
 				save();
 			});
@@ -448,9 +452,11 @@ button.approve:hover { background: var(--approve-bg-hover); }
 			section: editingRange.section
 		}, editingRange.range);
 		bText.value = "";
+		autoGrow(bText, 160);
 		hideBubble();
 		window.getSelection().removeAllRanges();
 	});
+	bText.addEventListener("input", function () { autoGrow(bText, 160); });
 	bText.addEventListener("keydown", function (e) {
 		if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); bAdd.click(); }
 	});
@@ -523,6 +529,7 @@ button.approve:hover { background: var(--approve-bg-hover); }
 		document.getElementById("btn-submit").disabled = comments.length === 0 && !hasOverall && !hasFocus;
 	}
 	document.getElementById("overall").addEventListener("input", function () {
+		autoGrow(this);
 		updateButtons();
 		save();
 	});
