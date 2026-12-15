@@ -13,6 +13,20 @@
 import type { ReviewSession } from "./server.ts";
 import type { Comment, Severity } from "./types.ts";
 
+/** Dark-palette custom properties, injected into both the prefers-color-scheme
+ * media block and the [data-theme="dark"] override. */
+const DARK_VARS = [
+	"\t\t--bg: #0d1117; --fg: #e6edf3; --muted: #8b949e; --border: #30363d;",
+	"\t\t--accent: #2f81f7; --sidebar-bg: #161b22;",
+	"\t\t--blocker: #f85149; --blocker-bg: rgba(248,81,73,0.16);",
+	"\t\t--suggestion: #d29922; --suggestion-bg: rgba(187,128,9,0.16);",
+	"\t\t--question: #ab7df8; --question-bg: rgba(163,113,247,0.16);",
+	"\t\t--primary-bg: #238636; --primary-bg-hover: #2ea043;",
+	"\t\t--approve-bg: #1f6feb; --approve-bg-hover: #388bfd;",
+	"\t\t--overlay-bg: rgba(1,4,9,0.85); --modal-scrim: rgba(1,4,9,0.6);",
+	"\t\t--float-shadow: 0 8px 24px rgba(1,4,9,0.6);",
+].join("\n");
+
 function jsonForScript(value: unknown): string {
 	return JSON.stringify(value).replace(/</g, "\\u003c");
 }
@@ -33,13 +47,29 @@ export function buildReviewPage(session: ReviewSession): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Review: ${escapeHtml(session.title)}</title>
+<script>try{var m=localStorage.getItem("pi-doc-review:theme");if(m==="light"||m==="dark")document.documentElement.dataset.theme=m;}catch(e){}</script>
 <style>
 :root {
+	color-scheme: light;
 	--bg: #ffffff; --fg: #1f2328; --muted: #656d76; --border: #d1d9e0;
 	--accent: #0969da; --sidebar-bg: #f6f8fa;
 	--blocker: #cf222e; --blocker-bg: #ffebe9;
 	--suggestion: #9a6700; --suggestion-bg: #fff8c5;
 	--question: #8250df; --question-bg: #fbefff;
+	--primary-bg: #1f883d; --primary-bg-hover: #1a7f37;
+	--approve-bg: #0969da; --approve-bg-hover: #0757ba;
+	--overlay-bg: rgba(255,255,255,0.9); --modal-scrim: rgba(31,35,40,0.4);
+	--float-shadow: 0 8px 24px rgba(140,149,159,0.3);
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) {
+		color-scheme: dark;
+${DARK_VARS}
+	}
+}
+:root[data-theme="dark"] {
+	color-scheme: dark;
+${DARK_VARS}
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; height: 100%; }
@@ -126,32 +156,33 @@ button {
 }
 button:hover { background: var(--sidebar-bg); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
-button.primary { background: #1f883d; border-color: rgba(31,35,40,0.15); color: #fff; }
-button.primary:hover { background: #1a7f37; }
-button.approve { background: var(--accent); border-color: rgba(31,35,40,0.15); color: #fff; }
-button.approve:hover { background: #0757ba; }
+button.primary { background: var(--primary-bg); border-color: rgba(31,35,40,0.15); color: #fff; }
+button.primary:hover { background: var(--primary-bg-hover); }
+button.approve { background: var(--approve-bg); border-color: rgba(31,35,40,0.15); color: #fff; }
+button.approve:hover { background: var(--approve-bg-hover); }
+#theme-toggle { margin-left: auto; font-weight: 500; font-size: 12px; padding: 4px 10px; }
 /* Comment bubble */
 #bubble {
 	position: fixed; display: none; z-index: 10; width: 320px;
 	background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
-	box-shadow: 0 8px 24px rgba(140,149,159,0.3); padding: 10px;
+	box-shadow: var(--float-shadow); padding: 10px;
 }
 #bubble select { font: inherit; font-size: 12px; margin-bottom: 6px; padding: 4px; border-radius: 6px; border: 1px solid var(--border); }
 #bubble textarea { min-height: 56px; }
 #bubble .row { display: flex; gap: 8px; margin-top: 8px; justify-content: flex-end; }
 /* Comment highlights via Custom Highlight API */
-::highlight(cmt-blocker) { background-color: rgba(207,34,46,0.18); text-decoration: underline; text-decoration-color: var(--blocker); }
-::highlight(cmt-suggestion) { background-color: rgba(154,103,0,0.18); text-decoration: underline; text-decoration-color: var(--suggestion); }
-::highlight(cmt-question) { background-color: rgba(130,80,223,0.18); text-decoration: underline; text-decoration-color: var(--question); }
-::highlight(cmt-pending) { background-color: rgba(9,105,218,0.22); }
+::highlight(cmt-blocker) { background-color: rgba(248,81,73,0.28); text-decoration: underline; text-decoration-color: var(--blocker); }
+::highlight(cmt-suggestion) { background-color: rgba(187,128,9,0.28); text-decoration: underline; text-decoration-color: var(--suggestion); }
+::highlight(cmt-question) { background-color: rgba(163,113,247,0.28); text-decoration: underline; text-decoration-color: var(--question); }
+::highlight(cmt-pending) { background-color: rgba(9,105,218,0.3); }
 /* Modal */
 #modal-overlay {
 	position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
-	background: rgba(31,35,40,0.4); z-index: 50;
+	background: var(--modal-scrim); z-index: 50;
 }
 #modal-overlay.show { display: flex; }
 #modal {
-	background: var(--bg); border-radius: 10px; box-shadow: 0 12px 32px rgba(140,149,159,0.4);
+	background: var(--bg); border-radius: 10px; box-shadow: var(--float-shadow);
 	padding: 20px; width: 400px; max-width: 90vw;
 }
 #modal h3 { margin: 0 0 8px; font-size: 15px; }
@@ -162,7 +193,7 @@ button.approve:hover { background: #0757ba; }
 /* Done overlay */
 #done {
 	position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
-	background: rgba(255,255,255,0.9); z-index: 100; flex-direction: column; gap: 8px;
+	background: var(--overlay-bg); z-index: 100; flex-direction: column; gap: 8px;
 }
 #done.show { display: flex; }
 #done .big { font-size: 20px; font-weight: 600; }
@@ -174,6 +205,7 @@ button.approve:hover { background: #0757ba; }
 	<span class="dot" id="status-dot"></span>
 	<h1>${escapeHtml(session.title)}</h1>
 	<span class="path">${escapeHtml(session.path)}</span>
+	<button id="theme-toggle" title="Cycle theme (currently system)">${"\u25d0"} System</button>
 </header>
 <div id="layout">
 	<div id="doc"><article id="article">${session.docHtml}</article></div>
@@ -230,6 +262,25 @@ button.approve:hover { background: #0757ba; }
 	var boot = JSON.parse(document.getElementById("boot").textContent);
 	var article = document.getElementById("article");
 	var KEY = "pi-doc-review:" + boot.sessionId;
+
+	// ----- theme (system / light / dark, persisted globally) ----------------
+	var THEME_KEY = "pi-doc-review:theme";
+	var themeBtn = document.getElementById("theme-toggle");
+	var themeMode = null;
+	try { themeMode = localStorage.getItem(THEME_KEY); } catch (e) { /* storage unavailable */ }
+	if (themeMode !== "light" && themeMode !== "dark") themeMode = "system";
+	function applyTheme(mode) {
+		if (mode === "system") delete document.documentElement.dataset.theme;
+		else document.documentElement.dataset.theme = mode;
+		themeBtn.textContent = mode === "system" ? "\u25d0 System" : mode === "light" ? "\u2600 Light" : "\u263e Dark";
+		themeBtn.title = "Cycle theme (currently " + mode + ")";
+	}
+	applyTheme(themeMode);
+	themeBtn.addEventListener("click", function () {
+		themeMode = themeMode === "system" ? "light" : themeMode === "light" ? "dark" : "system";
+		applyTheme(themeMode);
+		try { localStorage.setItem(THEME_KEY, themeMode); } catch (e) { /* ignore */ }
+	});
 
 	// ----- state -----------------------------------------------------------
 	var comments = []; // {id, severity, lineStart, lineEnd, quotedText, comment, section, ranges: [Range]}
