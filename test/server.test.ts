@@ -158,4 +158,23 @@ describe("ReviewServer", () => {
 		expect(res.status).toBe(200);
 		expect(await res.text()).toContain("pi-doc-review is running");
 	});
+
+	it("reveal endpoint is token-gated", async () => {
+		const { server, url, session } = await setup();
+		cleanup.push(() => server.close());
+		// Wrong token: 403 and no file manager spawned
+		const bad = await fetch(`${url}/reveal`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ sessionId: session.id, token: "wrong" }),
+		});
+		expect(bad.status).toBe(403);
+		// Unknown session: 404
+		const gone = await fetch(`${url}/reveal`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ sessionId: "nope", token: "x" }),
+		});
+		expect(gone.status).toBe(404);
+	});
 });

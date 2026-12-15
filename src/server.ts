@@ -7,11 +7,13 @@
  * (submit deregisters), POST body cap, JSON only.
  */
 
+import * as path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as http from "node:http";
 import * as crypto from "node:crypto";
 import type { SubmitPayload, ReviewOutcome } from "./types.ts";
 import { buildReviewPage } from "./page.ts";
+import { openInFileManager } from "./open.ts";
 
 export interface ReviewSession {
 	id: string;
@@ -114,6 +116,11 @@ export class ReviewServer {
 				return;
 			}
 
+			if (req.method === "POST" && parts[0] === "reveal") {
+				void this.handleReveal(req, res);
+				return;
+			}
+
 			if (req.method === "GET" && parts.length === 0) {
 				// Tokenless landing (e.g. user copied only the origin) — harmless stub.
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -201,6 +208,46 @@ export class ReviewServer {
 		res.end(JSON.stringify({ ok: true }));
 
 		session.resolve(outcome);
+	}
+
+	/** Open the reviewed doc's containing folder in the OS file browser. */
+	private async handleReveal(req: IncomingMessage, res: ServerResponse): Promise<void> {
+		let body: string;
+		try {
+			body = await readBody(req, res, MAX_BODY_BYTES);
+		} catch (err) {
+			if (!(err instanceof PayloadTooLargeError) && !res.headersSent) {
+				res.writeHead(400, { "content-type": "text/plain" });
+				res.end("Bad request");
+			}
+			return;
+		}
+
+		let payload: { sessionId?: string; token?: string };
+		try {
+			payload = JSON.parse(body) as { sessionId?: string; token?: string };
+		} catch {
+			res.writeHead(400, { "content-type": "text/plain" });
+			res.end("Invalid JSON");
+			return;
+		}
+
+		const session = this.sessions.get(payload?.sessionId ?? "");
+		if (!session) {
+			res.writeHead(404, { "content-type": "text/plain" });
+			res.end("Unknown session");
+			return;
+		}
+		if (payload.token !== session.token) {
+			res.writeHead(403, { "content-type": "text/plain" });
+			res.end("Forbidden");
+			return;
+		}
+
+		res.writeHead(200, { "content-type": "application/json" });
+		res.end(JSON.stringify({ ok: true }));
+
+		openInFileManager(path.dirname(session.path));
 	}
 
 	private logError(err: unknown): void {

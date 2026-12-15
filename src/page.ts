@@ -83,7 +83,8 @@ header {
 }
 header .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--suggestion); }
 header h1 { font-size: 15px; margin: 0; font-weight: 600; }
-header .path { color: var(--muted); font-size: 12px; font-family: ui-monospace, monospace; }
+header .path { color: var(--muted); font-size: 12px; font-family: ui-monospace, monospace; cursor: pointer; }
+header .path:hover { text-decoration: underline; color: var(--fg); }
 #layout { display: flex; flex: 1; min-height: 0; }
 #doc {
 	flex: 1; overflow-y: auto; padding: 32px 48px 120px; min-width: 0;
@@ -204,7 +205,7 @@ button.approve:hover { background: var(--approve-bg-hover); }
 <header>
 	<span class="dot" id="status-dot"></span>
 	<h1>${escapeHtml(session.title)}</h1>
-	<span class="path">${escapeHtml(session.path)}</span>
+	<span class="path" id="doc-path" title="Open containing folder">${escapeHtml(session.path)}</span>
 	<button id="theme-toggle" title="Cycle theme (currently system)">${"\u25d0"} System</button>
 </header>
 <div id="layout">
@@ -639,6 +640,15 @@ button.approve:hover { background: var(--approve-bg-hover); }
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify(p)
 			});
+		});
+	});
+
+	// ----- open containing folder ----------------------------------------------
+	document.getElementById("doc-path").addEventListener("click", function () {
+		fetch("/reveal", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ sessionId: boot.sessionId, token: boot.token })
 		});
 	});
 

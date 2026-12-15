@@ -28,3 +28,30 @@ export function openInBrowser(url: string): void {
 	});
 	child.unref();
 }
+
+/**
+ * Open the containing folder of a file in the OS file browser.
+ * Windows highlights the file itself via `explorer /select`.
+ */
+export function openInFileManager(filePath: string): void {
+	const platform = process.platform;
+	let cmd: string;
+	let args: string[];
+	if (platform === "darwin") {
+		cmd = "open";
+		args = [filePath];
+	} else if (platform === "win32") {
+		cmd = "explorer";
+		args = [`/select,${filePath}`];
+	} else {
+		cmd = "xdg-open";
+		args = [filePath];
+	}
+
+	const child = spawn(cmd, args, { stdio: "ignore", detached: true });
+	// explorer.exe famously exits nonzero even on success — errors only logged.
+	child.on("error", (err) => {
+		console.error(`[pi-doc-review] Failed to open file manager (${cmd}): ${err.message}`);
+	});
+	child.unref();
+}
