@@ -93,6 +93,23 @@ textarea, input[type=text] {
 #comment-list .text { white-space: pre-wrap; }
 #comment-list .del { margin-left: auto; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0 2px; }
 #comment-list .del:hover { color: var(--blocker); }
+/* Table of contents */
+#toc-box { border: 1px solid var(--border); border-radius: 6px; background: var(--bg); margin-bottom: 6px; }
+#toc-box summary {
+	cursor: pointer; font-size: 12px; font-weight: 600; text-transform: uppercase;
+	letter-spacing: 0.05em; color: var(--muted); padding: 8px 10px; user-select: none;
+}
+#toc { max-height: 220px; overflow-y: auto; padding: 0 6px 8px; }
+#toc a {
+	display: block; text-decoration: none; color: var(--fg); font-size: 13px;
+	padding: 3px 8px; border-radius: 4px; border-left: 2px solid transparent;
+	white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+#toc a:hover { background: var(--sidebar-bg); }
+#toc a.lvl2 { padding-left: 22px; }
+#toc a.lvl3 { padding-left: 36px; }
+#toc a.active { border-left-color: var(--accent); color: var(--accent); font-weight: 600; }
+#toc a .toc-count { color: var(--suggestion); font-size: 11px; font-weight: 600; margin-left: 5px; }
 .sev { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 10px; }
 .sev-blocker { background: var(--blocker-bg); color: var(--blocker); }
 .sev-suggestion { background: var(--suggestion-bg); color: var(--suggestion); }
@@ -162,6 +179,10 @@ button.approve:hover { background: #0757ba; }
 	<div id="doc"><article id="article">${session.docHtml}</article></div>
 	<div id="sidebar">
 		<div class="pane">
+			<details id="toc-box" open style="display:none">
+				<summary>Contents</summary>
+				<nav id="toc"></nav>
+			</details>
 			<label for="overall">Overall feedback</label>
 			<textarea id="overall" placeholder="Feedback on the document as a whole…"></textarea>
 			<div id="focus-box"></div>
@@ -434,6 +455,7 @@ button.approve:hover { background: #0757ba; }
 		document.getElementById("c-count").textContent = String(n);
 		document.getElementById("f-count").textContent =
 			n === 0 ? "No comments yet" : n === 1 ? "1 comment" : n + " comments";
+		updateTocCounts();
 		updateButtons();
 	}
 	function truncate(s, n) {
@@ -558,8 +580,85 @@ button.approve:hover { background: #0757ba; }
 		return window.CSS.escape ? CSS.escape(s) : s.replace(/"/g, "&quot;");
 	}
 
+	// ----- table of contents -------------------------------------------------
+	var tocEntries = []; // { el, text, level, lineStart, link, count }
+	function buildToc() {
+		var box = document.getElementById("toc-box");
+		var nav = document.getElementById("toc");
+		var heads = article.querySelectorAll("h1, h2, h3");
+		if (!heads.length) { box.style.display = "none"; return; }
+		heads.forEach(function (h, i) {
+			var level = Number(h.tagName.slice(1));
+			var entry = {
+				el: h,
+				text: h.textContent.trim(),
+				level: level,
+				lineStart: h.dataset.lineStart !== undefined ? Number(h.dataset.lineStart) : null,
+				link: null,
+				count: null
+			};
+			var a = document.createElement("a");
+			a.className = "lvl" + level;
+			a.appendChild(document.createTextNode(entry.text));
+			var count = document.createElement("span");
+			count.className = "toc-count";
+			count.style.display = "none";
+			a.appendChild(count);
+			a.addEventListener("click", function (ev) {
+				ev.preventDefault();
+				h.scrollIntoView({ behavior: "smooth", block: "start" });
+			});
+			entry.link = a;
+			entry.count = count;
+			tocEntries.push(entry);
+			nav.appendChild(a);
+		});
+		box.style.display = "";
+		updateTocCounts();
+		spyScroll();
+	}
+	function enclosingHeadingIdx(line) {
+		var idx = -1;
+		for (var i = 0; i < tocEntries.length; i++) {
+			if (tocEntries[i].lineStart === null) continue;
+			if (tocEntries[i].lineStart <= line) idx = i;
+			else break;
+		}
+		return idx;
+	}
+	function updateTocCounts() {
+		if (!tocEntries.length) return;
+		var totals = {};
+		comments.forEach(function (c) {
+			var i = enclosingHeadingIdx(c.lineStart);
+			if (i >= 0) totals[i] = (totals[i] || 0) + 1;
+		});
+		tocEntries.forEach(function (t, i) {
+			var n = totals[i] || 0;
+			t.count.textContent = n ? String(n) : "";
+			t.count.style.display = n ? "" : "none";
+		});
+	}
+	var docEl = document.getElementById("doc");
+	var spyTick = false;
+	docEl.addEventListener("scroll", function () {
+		if (spyTick) return;
+		spyTick = true;
+		requestAnimationFrame(function () { spyTick = false; spyScroll(); });
+	});
+	function spyScroll() {
+		var active = -1;
+		for (var i = 0; i < tocEntries.length; i++) {
+			if (tocEntries[i].el.getBoundingClientRect().top <= 80) active = i;
+		}
+		tocEntries.forEach(function (t, i) {
+			t.link.classList.toggle("active", i === active);
+		});
+	}
+
 	// ----- boot ---------------------------------------------------------------
 	buildFocus();
+	buildToc();
 	restore();
 	renderComments();
 })();
