@@ -14,10 +14,12 @@ import { Type } from "typebox";
 import type { Static } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { StringEnum } from "@earendil-works/pi-ai";
 import { renderMarkdown } from "./render.ts";
 import { ReviewServer } from "./server.ts";
 import { openInBrowser } from "./open.ts";
-import type { ReviewOutcome } from "./types.ts";
+import { loadRounds, saveRound, buildPreviousComments } from "./rounds.ts";
+import type { ReviewOutcome, PreviousComment, ResolutionStatus } from "./types.ts";
 
 const MARKDOWN_EXTS = new Set([".md", ".markdown", ".mdx"]);
 
@@ -29,6 +31,20 @@ const ReviewDocParams = Type.Object({
 		}),
 	),
 	title: Type.Optional(Type.String({ description: "Display title for the review page. Defaults to the first H1 heading or the file name" })),
+	resolutions: Type.Optional(
+		Type.Array(
+			Type.Object({
+				commentId: Type.String({ description: "id of the previous-round comment (from the prior review result)" }),
+				status: StringEnum(["resolved", "addressed-differently", "carried-over"] as const),
+				note: Type.Optional(Type.String({ description: "Brief explanation — required for addressed-differently" })),
+			}),
+			{
+				description:
+					"When re-reviewing after fixing the doc: what you did about each previous-round comment. " +
+					"The reviewer will verify these claims in the UI — they are not final until confirmed.",
+			},
+		),
+	),
 });
 
 type ReviewDocParamsT = Static<typeof ReviewDocParams>;
@@ -37,7 +53,12 @@ type ReviewDocParamsT = Static<typeof ReviewDocParams>;
 // Result formatting
 // ---------------------------------------------------------------------------
 
-function formatOutcome(params: ReviewDocParamsT, resolvedPath: string, outcome: ReviewOutcome): string {
+function formatOutcome(
+	params: ReviewDocParamsT,
+	resolvedPath: string,
+	outcome: ReviewOutcome,
+	roundCtx: { roundNumber: number; previous: PreviousComment[] },
+): string {
 	if (outcome.action === "approve") {
 		const comments = outcome.comments ?? [];
 		let text = `Document review: ${resolvedPath}\nStatus: APPROVED — the reviewer approved the document with no changes requested.`;
@@ -64,8 +85,11 @@ function formatOutcome(params: ReviewDocParamsT, resolvedPath: string, outcome: 
 	// submit == changes requested
 	const comments = outcome.comments ?? [];
 	const lines: string[] = [];
-	lines.push(`## Document review: ${resolvedPath}`);
+	const roundTag = roundCtx.roundNumber > 1 ? ` (round ${roundCtx.roundNumber})` : ``;
+	lines.push(`## Document review: ${resolvedPath}${roundTag}`);
 	lines.push(`Status: CHANGES REQUESTED (${comments.length} comment${comments.length === 1 ? "" : "s"})`);
+
+	lines.push(formatReconciliation(roundCtx.previous, outcome));
 
 	if (outcome.overallFeedback) {
 		lines.push(``, `### Overall feedback`, outcome.overallFeedback);
@@ -76,7 +100,7 @@ function formatOutcome(params: ReviewDocParamsT, resolvedPath: string, outcome: 
 		comments.forEach((c, i) => {
 			const range = c.lineStart === c.lineEnd ? `L${c.lineStart}` : `L${c.lineStart}–${c.lineEnd}`;
 			const section = c.section ? ` (§ ${c.section})` : "";
-			lines.push(`${i + 1}. [${c.severity}] ${range}${section}: "${truncate(c.quotedText, 200)}"`, `   ${c.comment}`);
+			lines.push(`${i + 1}. [${c.severity}] ${range}${section} (id ${c.id}): "${truncate(c.quotedText, 200)}"`, `   ${c.comment}`);
 		});
 		lines.push(
 			``,
@@ -87,6 +111,32 @@ function formatOutcome(params: ReviewDocParamsT, resolvedPath: string, outcome: 
 
 	lines.push(formatFocusAnswers(outcome));
 	return lines.join(`\n`).trimEnd();
+}
+
+function formatReconciliation(previous: PreviousComment[], outcome: ReviewOutcome): string {
+	if (previous.length === 0) return ``;
+	const verdicts = outcome.previousVerdicts ?? {};
+	const lines = [``, `### Previous-round comments (check these against your fixes)`];
+	previous.forEach((pc) => {
+		const v = verdicts[pc.id] ?? "unverified";
+		const marker =
+			v === "verified" ? "VERIFIED-FIXED" : v === "reopened" ? "REOPENED-NOT-FIXED" : "UNVERIFIED";
+		const loc = pc.lineStart
+			? pc.lineStart === pc.lineEnd
+				? `L${pc.lineStart}`
+				: `L${pc.lineStart}–${pc.lineEnd}`
+			: `not locatable in current doc`;
+		const section = pc.section ? ` (§ ${pc.section})` : "";
+		const claim = pc.agentClaim
+			? `agent claimed: ${pc.agentClaim.status}${pc.agentClaim.note ? ` (${pc.agentClaim.note})` : ""}`
+			: `no agent claim`;
+		lines.push(
+			`- [${marker}] [${pc.severity}] ${loc}${section} (${pc.id})`,
+			`  Original: "${truncate(pc.quotedText, 160)}" — ${truncate(pc.comment, 200)}`,
+			`  ${claim}`,
+		);
+	});
+	return lines.join(`\n`);
 }
 
 function formatFocusAnswers(outcome: ReviewOutcome): string {
@@ -122,7 +172,11 @@ export default function (pi: ExtensionAPI) {
 			`The user can highlight sections, attach comments (with severity: blocker/suggestion/question), ` +
 			`and give overall feedback, then submit; or approve the document outright; or cancel. ` +
 			`Use after writing or revising a document the user asked to review (PRDs, ADRs, design docs, drafts). ` +
-			`Returns structured comments with source line numbers, quoted text, and severity. ` +
+			`Returns structured comments with source line numbers, quoted text, severity, and comment ids. ` +
+			`Review rounds: if this doc was reviewed before, the previous round's comments appear in the result ` +
+			`under "Previous-round comments" — after fixing the doc, call review_doc again and pass ` +
+			`resolutions describing what you did about each previous comment (resolved / addressed-differently / carried-over); ` +
+			`the reviewer verifies those claims in the UI. ` +
 			`IMPORTANT: on a cancelled result, stop and wait for the user's next instruction — do not retry or revise unless asked. ` +
 			`This tool blocks until the user acts; there is no timeout.`,
 		promptSnippet: `Review a markdown document in the browser and return the user's inline comments and verdict`,
@@ -171,6 +225,15 @@ export default function (pi: ExtensionAPI) {
 			const h1 = /^#\s+(.+)$/m.exec(source);
 			const title = params.title?.trim() || h1?.[1]?.trim() || path.basename(resolvedPath);
 
+			// Review rounds: sidecar from previous reviews of this doc
+			const rounds = loadRounds(resolvedPath);
+			const lastRound = rounds[rounds.length - 1] ?? null;
+			const resMap = new Map<string, { status: ResolutionStatus; note?: string }>(
+				(params.resolutions ?? []).map((r) => [r.commentId, { status: r.status as ResolutionStatus, note: r.note }]),
+			);
+			const previous = lastRound ? buildPreviousComments(lastRound, source, resMap) : [];
+			const roundNumber = rounds.length + 1;
+
 			// Render + serve, then block on the user's verdict
 			const { html, contentHash } = await renderMarkdown(source);
 			await server.ensureStarted();
@@ -182,6 +245,8 @@ export default function (pi: ExtensionAPI) {
 					docHtml: html,
 					contentHash,
 					focus: params.focus ?? [],
+					previous,
+					roundNumber,
 					resolve: (o) => {
 						signal?.removeEventListener(`abort`, onAbort);
 						resolve(o);
@@ -204,9 +269,39 @@ export default function (pi: ExtensionAPI) {
 				openInBrowser(sessionUrl);
 			});
 
+			// Persist the round on changes-requested (approve/cancel leave history as-is)
+			if (outcome.action === "submit") {
+				const reconciliation = previous.map((pc) => ({
+					id: pc.id,
+					severity: pc.severity,
+					quotedText: pc.quotedText,
+					comment: pc.comment,
+					agentClaim: pc.agentClaim,
+					verdict: outcome.previousVerdicts?.[pc.id] ?? ("unverified" as const),
+				}));
+				saveRound(resolvedPath, {
+					round: roundNumber,
+					timestamp: new Date().toISOString(),
+					docHash: contentHash,
+					overallFeedback: outcome.overallFeedback,
+					focusAnswers: outcome.focusAnswers,
+					comments: outcome.comments ?? [],
+					...(previous.length ? { previousReconciliation: reconciliation } : {}),
+				});
+			}
+
 			return {
-				content: [{ type: `text`, text: formatOutcome(params, resolvedPath, outcome) }],
-				details: { action: outcome.action, commentCount: outcome.comments?.length ?? 0 },
+				content: [
+					{
+						type: `text`,
+						text: formatOutcome(params, resolvedPath, outcome, { roundNumber, previous }),
+					},
+				],
+				details: {
+					action: outcome.action,
+					commentCount: outcome.comments?.length ?? 0,
+					round: roundNumber,
+				},
 			} satisfies AgentToolResult;
 		},
 	});

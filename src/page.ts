@@ -39,6 +39,8 @@ export function buildReviewPage(session: ReviewSession): string {
 		path: session.path,
 		contentHash: session.contentHash,
 		focus: session.focus,
+		previous: session.previous ?? [],
+		roundNumber: session.roundNumber ?? 1,
 	};
 
 	return `<!doctype html>
@@ -176,6 +178,19 @@ button.approve:hover { background: var(--approve-bg-hover); }
 ::highlight(cmt-suggestion) { background-color: rgba(187,128,9,0.28); text-decoration: underline; text-decoration-color: var(--suggestion); }
 ::highlight(cmt-question) { background-color: rgba(163,113,247,0.28); text-decoration: underline; text-decoration-color: var(--question); }
 ::highlight(cmt-pending) { background-color: rgba(9,105,218,0.3); }
+::highlight(cmt-prev) { background-color: rgba(139,148,158,0.3); text-decoration: underline dotted; }
+header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 10px; padding: 1px 8px; }
+#prev-box { border: 1px solid var(--border); border-radius: 6px; background: var(--bg); padding: 10px; margin-top: 14px; }
+#prev-list { list-style: none; margin: 0; padding: 0; }
+#prev-list li { border-top: 1px solid var(--border); padding: 8px 0; font-size: 13px; }
+#prev-list li:first-child { border-top: none; padding-top: 0; }
+#prev-list .claim { color: var(--muted); font-size: 12px; margin: 4px 0; }
+#prev-list .claim .status { font-weight: 600; }
+#prev-list .vbtns { display: flex; gap: 6px; }
+#prev-list .vbtn { font-size: 11px; padding: 2px 10px; }
+#prev-list .vbtn.active-v { background: var(--primary-bg); color: #fff; border-color: transparent; }
+#prev-list .vbtn.active-r { background: var(--blocker); color: #fff; border-color: transparent; }
+#btn-accept-all { width: 100%; margin-top: 8px; font-size: 12px; }
 /* Modal */
 #modal-overlay {
 	position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
@@ -205,6 +220,7 @@ button.approve:hover { background: var(--approve-bg-hover); }
 <header>
 	<span class="dot" id="status-dot"></span>
 	<h1>${escapeHtml(session.title)}</h1>
+	${session.roundNumber && session.roundNumber > 1 ? '<span class="round-chip">Round ' + session.roundNumber + "</span>" : ""}
 	<span class="path" id="doc-path" title="Open containing folder">${escapeHtml(session.path)}</span>
 	<button id="theme-toggle" title="Cycle theme (currently system)">${"\u25d0"} System</button>
 </header>
@@ -219,6 +235,11 @@ button.approve:hover { background: var(--approve-bg-hover); }
 			<label for="overall">Overall feedback</label>
 			<textarea id="overall" placeholder="Feedback on the document as a whole…"></textarea>
 			<div id="focus-box"></div>
+			<div id="prev-box" style="display:none">
+				<h2>Previous round (<span id="prev-count">0</span>)</h2>
+				<ul id="prev-list"></ul>
+				<button id="btn-accept-all" style="display:none">Accept agent claims</button>
+			</div>
 			<h2 style="margin-top:18px">Comments (<span id="c-count">0</span>)</h2>
 			<ul id="comment-list"></ul>
 		</div>
@@ -306,7 +327,106 @@ button.approve:hover { background: var(--approve-bg-hover); }
 		}
 	})();
 
-	// ----- auto-growing textareas -----------------------------------------------
+	// ----- previous round (review rounds) ---------------------------------------
+	var previous = boot.previous || [];
+	var prevVerdicts = {}; // id -> "verified" | "reopened"
+	var BS = String.fromCharCode(92);
+
+	function findQuoteRange(quoted) {
+		if (!quoted) return null;
+		var walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+		var nodes = [], offs = [], full = '';
+		var n;
+		while ((n = walker.nextNode())) { nodes.push(n); offs.push(full.length); full += n.nodeValue; }
+		if (!full) return null;
+		function locate(idx) {
+			for (var i = nodes.length - 1; i >= 0; i--) {
+				if (offs[i] <= idx) return { node: nodes[i], offset: idx - offs[i] };
+			}
+			return null;
+		}
+		function rangeFor(start, end) {
+			var s = locate(start), e = locate(end);
+			if (!s || !e) return null;
+			try {
+				var r = document.createRange();
+				r.setStart(s.node, s.offset);
+				r.setEnd(e.node, e.offset);
+				return r;
+			} catch (err) { return null; }
+		}
+		var i = full.indexOf(quoted);
+		if (i >= 0) return rangeFor(i, i + quoted.length);
+		// whitespace-normalized fallback: words joined by whitespace pattern
+		var words = quoted.split(/\\s+/).filter(Boolean).map(function (w) {
+			return w.replace(/[.*+?^$"{}()|[\]\\]/g, function (ch) { return BS + ch; });
+		});
+		if (!words.length) return null;
+		var m = new RegExp(words.join(BS + "s+")).exec(full);
+		if (!m) return null;
+		return rangeFor(m.index, m.index + m[0].length);
+	}
+
+	function claimHtml(pc) {
+		if (!pc.agentClaim) return "No agent claim";
+		var st = pc.agentClaim.status;
+		var label = st === "resolved" ? "Agent says: resolved" : st === "addressed-differently" ? "Agent says: addressed differently" : "Agent says: carried over";
+	return '<span class="status">' + escapeHtml(label) + "</span>" + (pc.agentClaim.note ? " — " + escapeHtml(pc.agentClaim.note) : "");
+	}
+
+	function renderPrevList() {
+		var list = document.getElementById("prev-list");
+		list.innerHTML = "";
+		previous.forEach(function (pc) {
+			var li = document.createElement("li");
+			var lines = pc.lineStart ? (pc.lineStart === pc.lineEnd ? "L" + pc.lineStart : "L" + pc.lineStart + "–" + pc.lineEnd) : "";
+			li.innerHTML = '<div class="meta">' + sevChip(pc.severity) +
+				(lines ? '<span class="lines">' + lines + (pc.section ? " · " + escapeHtml(pc.section) : "") + "</span>" : "") +
+				'</div><div class="quote">"' + escapeHtml(truncate(pc.quotedText, 120)) + '"</div>' +
+				'<div class="text">' + escapeHtml(pc.comment) + "</div>" +
+				'<div class="claim">' + claimHtml(pc) + "</div>" +
+				'<div class="vbtns"><button class="vbtn bv">✓ Fixed</button><button class="vbtn br">✕ Reopen</button></div>';
+			var bv = li.querySelector(".bv"), br = li.querySelector(".br");
+			function paint() {
+				bv.classList.toggle("active-v", prevVerdicts[pc.id] === "verified");
+				br.classList.toggle("active-r", prevVerdicts[pc.id] === "reopened");
+			}
+			bv.addEventListener("click", function () { prevVerdicts[pc.id] = "verified"; paint(); save(); });
+			br.addEventListener("click", function () { prevVerdicts[pc.id] = "reopened"; paint(); save(); });
+			paint();
+			list.appendChild(li);
+		});
+		document.getElementById("btn-accept-all").style.display = "";
+	}
+
+	function buildPrevBox() {
+		if (!previous.length) return;
+		document.getElementById("prev-box").style.display = "";
+		document.getElementById("prev-count").textContent = String(previous.length);
+		renderPrevList();
+		if (window.Highlight) {
+			try {
+				var ranges = [];
+				previous.forEach(function (pc) {
+					var r = findQuoteRange(pc.quotedText);
+					if (r) ranges.push(r);
+				});
+				if (ranges.length) CSS.highlights.set("cmt-prev", new Highlight(...ranges));
+			} catch (e) { /* ranges invalid */ }
+		}
+	}
+
+	document.getElementById("btn-accept-all").addEventListener("click", function () {
+		previous.forEach(function (pc) {
+			if (prevVerdicts[pc.id]) return;
+			var st = pc.agentClaim ? pc.agentClaim.status : null;
+			prevVerdicts[pc.id] = (st === "resolved" || st === "addressed-differently") ? "verified" : "reopened";
+		});
+		renderPrevList();
+		save();
+	});
+
+	// ----- auto-growing textareas --------------------------- -----------------------------------------------
 	function autoGrow(ta, max) {
 		ta.style.height = "auto";
 		ta.style.height = Math.min(ta.scrollHeight + 2, max || 320) + "px";
@@ -325,7 +445,8 @@ button.approve:hover { background: var(--approve-bg-hover); }
 			localStorage.setItem(KEY, JSON.stringify({
 				comments: plain,
 				overall: document.getElementById("overall").value,
-				focusAnswers: focusAnswers
+				focusAnswers: focusAnswers,
+				prevVerdicts: prevVerdicts
 			}));
 		} catch (e) { /* storage may be unavailable */ }
 	}
@@ -341,8 +462,10 @@ button.approve:hover { background: var(--approve-bg-hover); }
 					if (ta) ta.value = data.focusAnswers[q];
 				});
 			}
+			if (data.prevVerdicts) prevVerdicts = data.prevVerdicts;
 			autoGrow(document.getElementById("overall"));
 			document.querySelectorAll(".focus-answer").forEach(function (ta) { autoGrow(ta); });
+			if (previous.length) renderPrevList();
 			(data.comments || []).forEach(function (c) { addComment(c, null); });
 		} catch (e) { /* ignore corrupt state */ }
 	}
@@ -586,7 +709,8 @@ button.approve:hover { background: var(--approve-bg-hover); }
 			focusAnswers: focusAnswers,
 			comments: comments.map(function (c) {
 				return { id: c.id, severity: c.severity, lineStart: c.lineStart, lineEnd: c.lineEnd, quotedText: c.quotedText, comment: c.comment, section: c.section };
-			})
+			}),
+			previousVerdicts: Object.keys(prevVerdicts).length ? prevVerdicts : undefined
 		};
 	}
 	function finish(title) {
@@ -739,6 +863,7 @@ button.approve:hover { background: var(--approve-bg-hover); }
 	// ----- boot ---------------------------------------------------------------
 	buildFocus();
 	buildToc();
+	buildPrevBox();
 	restore();
 	renderComments();
 })();

@@ -11,7 +11,7 @@ import * as path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as http from "node:http";
 import * as crypto from "node:crypto";
-import type { SubmitPayload, ReviewOutcome } from "./types.ts";
+import type { SubmitPayload, ReviewOutcome, PreviousComment } from "./types.ts";
 import { buildReviewPage } from "./page.ts";
 import { openInFileManager } from "./open.ts";
 
@@ -27,6 +27,10 @@ export interface ReviewSession {
 	contentHash: string;
 	/** Optional agent focus questions. */
 	focus: string[];
+	/** Comments from the previous round, re-anchored (rounds ≥ 2). */
+	previous?: PreviousComment[];
+	/** 1-based round number (rounds.length + 1 when a sidecar exists). */
+	roundNumber?: number;
 	/** Resolved with the outcome on submit/approve/cancel. */
 	resolve: (outcome: ReviewOutcome) => void;
 }
@@ -202,6 +206,7 @@ export class ReviewServer {
 			focusAnswers: payload.focusAnswers,
 			comments: payload.comments,
 			contentHash: session.contentHash,
+			previousVerdicts: payload.previousVerdicts,
 		};
 
 		res.writeHead(200, { "content-type": "application/json" });
