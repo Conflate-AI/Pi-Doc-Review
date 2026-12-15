@@ -305,6 +305,12 @@ button.approve:hover { background: var(--approve-bg-hover); }
 		}
 	})();
 
+	// ----- auto-growing textareas -----------------------------------------------
+	function autoGrow(ta, max) {
+		ta.style.height = "auto";
+		ta.style.height = Math.min(ta.scrollHeight + 2, max || 320) + "px";
+	}
+
 	// ----- persistence ------------------------------------------------------
 	function save() {
 		try {
