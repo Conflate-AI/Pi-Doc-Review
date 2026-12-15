@@ -86,8 +86,10 @@ function formatOutcome(
 	const comments = outcome.comments ?? [];
 	const lines: string[] = [];
 	const roundTag = roundCtx.roundNumber > 1 ? ` (round ${roundCtx.roundNumber})` : ``;
+	const reopenedCount = Object.values(outcome.previousVerdicts ?? {}).filter((v) => v === "reopened").length;
+	const countTag = [`${comments.length} comment${comments.length === 1 ? "" : "s"}`, ...(reopenedCount > 0 ? [`${reopenedCount} reopened`] : [])].join(", ");
 	lines.push(`## Document review: ${resolvedPath}${roundTag}`);
-	lines.push(`Status: CHANGES REQUESTED (${comments.length} comment${comments.length === 1 ? "" : "s"})`);
+	lines.push(`Status: CHANGES REQUESTED (${countTag})`);
 
 	lines.push(formatReconciliation(roundCtx.previous, outcome));
 

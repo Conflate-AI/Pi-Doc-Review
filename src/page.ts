@@ -462,8 +462,8 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 			bv.addEventListener("click", function () {
 				if (prevVerdicts[pc.id] === "verified") delete prevVerdicts[pc.id];
 				else prevVerdicts[pc.id] = "verified";
-				paint();
 				save();
+				renderPrevList();
 			});
 			var editor = li.querySelector(".inline-reopen");
 			var noteTa = li.querySelector(".reopen-note");
@@ -472,9 +472,8 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 				if (prevVerdicts[pc.id] === "reopened") {
 					delete prevVerdicts[pc.id];
 					delete prevNotes[pc.id];
-					hideEditor();
-					paint();
 					save();
+					renderPrevList();
 					return;
 				}
 				editor.style.display = "";
@@ -484,9 +483,8 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 			li.querySelector(".rb-confirm").addEventListener("click", function () {
 				prevVerdicts[pc.id] = "reopened";
 				if (noteTa.value.trim()) prevNotes[pc.id] = noteTa.value.trim();
-				hideEditor();
-				paint();
 				save();
+				renderPrevList();
 			});
 			li.style.cursor = "pointer";
 			li.title = "Show where this was";
@@ -757,7 +755,8 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 		var hasFocus = Array.prototype.some.call(document.querySelectorAll(".focus-answer"), function (ta) {
 			return ta.value.trim().length > 0;
 		});
-		document.getElementById("btn-submit").disabled = comments.length === 0 && !hasOverall && !hasFocus;
+		var hasPrev = Object.keys(prevVerdicts).length > 0;
+		document.getElementById("btn-submit").disabled = comments.length === 0 && !hasOverall && !hasFocus && !hasPrev;
 	}
 	document.getElementById("overall").addEventListener("input", function () {
 		autoGrow(this);
