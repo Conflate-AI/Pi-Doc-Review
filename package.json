@@ -1,0 +1,36 @@
+{
+	"name": "pi-doc-review",
+	"version": "0.1.0",
+	"description": "Markdown document review for pi-coding-agent: renders a doc in the browser, collects inline comments and overall feedback, and returns them to the agent",
+	"type": "module",
+	"keywords": ["pi-package"],
+	"pi": {
+		"extensions": ["./src/extension.ts"]
+	},
+	"scripts": {
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"rehype-stringify": "^10.0.1",
+		"remark-gfm": "^4.0.0",
+		"remark-parse": "^11.0.0",
+		"remark-rehype": "^11.0.0",
+		"unified": "^11.0.5",
+		"unist-util-visit": "^5.0.0"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-agent-core": "^1.8.0",
+		"@earendil-works/pi-ai": "^1.8.0",
+		"@earendil-works/pi-coding-agent": "^1.8.0",
+		"@earendil-works/pi-tui": "^1.8.0",
+		"typebox": "^1.4.8"
+	},
+	"devDependencies": {
+		"@types/mdast": "^4.0.4",
+		"@types/node": "^22.20.1",
+		"typescript": "^5.9.3",
+		"vitest": "^4.0.8"
+	}
+}

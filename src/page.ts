@@ -1,0 +1,577 @@
+/**
+ * Builds the self-contained review page HTML for a session.
+ *
+ * Vanilla JS, no build step, no external assets. Client features:
+ * - rendered doc (server-annotated with data-line-start/end)
+ * - text selection → floating comment bubble (severity + text)
+ * - CSS Custom Highlight API renders comment ranges in the doc
+ * - sidebar: overall feedback, focus answers, comment list
+ * - footer: Submit feedback / Approve / Cancel
+ * - localStorage autosave keyed by session id
+ */
+
+import type { ReviewSession } from "./server.ts";
+import type { Comment, Severity } from "./types.ts";
+
+function jsonForScript(value: unknown): string {
+	return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
+export function buildReviewPage(session: ReviewSession): string {
+	const boot = {
+		sessionId: session.id,
+		token: session.token,
+		title: session.title,
+		path: session.path,
+		contentHash: session.contentHash,
+		focus: session.focus,
+	};
+
+	return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review: ${escapeHtml(session.title)}</title>
+<style>
+:root {
+	--bg: #ffffff; --fg: #1f2328; --muted: #656d76; --border: #d1d9e0;
+	--accent: #0969da; --sidebar-bg: #f6f8fa;
+	--blocker: #cf222e; --blocker-bg: #ffebe9;
+	--suggestion: #9a6700; --suggestion-bg: #fff8c5;
+	--question: #8250df; --question-bg: #fbefff;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; }
+body {
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+	color: var(--fg); background: var(--bg); display: flex; flex-direction: column;
+}
+header {
+	display: flex; align-items: center; gap: 12px; padding: 10px 20px;
+	border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+header .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--suggestion); }
+header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+header .path { color: var(--muted); font-size: 12px; font-family: ui-monospace, monospace; }
+#layout { display: flex; flex: 1; min-height: 0; }
+#doc {
+	flex: 1; overflow-y: auto; padding: 32px 48px 120px; min-width: 0;
+}
+#doc article { max-width: 860px; margin: 0 auto; line-height: 1.6; font-size: 15px; }
+#doc h1, #doc h2, #doc h3 { line-height: 1.25; margin-top: 24px; margin-bottom: 12px; }
+#doc pre { background: var(--sidebar-bg); padding: 12px; border-radius: 6px; overflow-x: auto; }
+#doc code { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.9em; }
+#doc pre code { background: none; padding: 0; }
+#doc code { background: var(--sidebar-bg); padding: 0.2em 0.4em; border-radius: 4px; }
+#doc table { border-collapse: collapse; }
+#doc th, #doc td { border: 1px solid var(--border); padding: 6px 12px; }
+#doc blockquote { border-left: 3px solid var(--border); margin-left: 0; padding-left: 16px; color: var(--muted); }
+#sidebar {
+	width: 340px; flex-shrink: 0; border-left: 1px solid var(--border);
+	background: var(--sidebar-bg); display: flex; flex-direction: column; overflow: hidden;
+}
+#sidebar .pane { padding: 14px; overflow-y: auto; flex: 1; }
+#sidebar h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 0 8px; }
+#sidebar label { display: block; font-size: 13px; font-weight: 600; margin: 14px 0 4px; }
+#sidebar label:first-child { margin-top: 0; }
+textarea, input[type=text] {
+	width: 100%; border: 1px solid var(--border); border-radius: 6px;
+	padding: 8px; font: inherit; font-size: 13px; resize: vertical; background: var(--bg);
+}
+#overall { min-height: 72px; }
+.focus-item { margin-bottom: 10px; }
+.focus-item .q { font-size: 13px; margin-bottom: 4px; }
+#comment-list { list-style: none; margin: 8px 0 0; padding: 0; }
+#comment-list li {
+	background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+	padding: 8px 10px; margin-bottom: 8px; font-size: 13px;
+}
+#comment-list .meta { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+#comment-list .lines { color: var(--muted); font-family: ui-monospace, monospace; font-size: 11px; }
+#comment-list .quote { color: var(--muted); font-style: italic; margin: 4px 0; border-left: 2px solid var(--border); padding-left: 8px; }
+#comment-list .text { white-space: pre-wrap; }
+#comment-list .del { margin-left: auto; background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0 2px; }
+#comment-list .del:hover { color: var(--blocker); }
+.sev { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 10px; }
+.sev-blocker { background: var(--blocker-bg); color: var(--blocker); }
+.sev-suggestion { background: var(--suggestion-bg); color: var(--suggestion); }
+.sev-question { background: var(--question-bg); color: var(--question); }
+footer {
+	display: flex; align-items: center; gap: 10px; padding: 12px 20px;
+	border-top: 1px solid var(--border); background: var(--bg); flex-shrink: 0;
+}
+footer .count { color: var(--muted); font-size: 13px; margin-right: auto; }
+button {
+	font: inherit; font-size: 13px; font-weight: 600; padding: 7px 16px;
+	border-radius: 6px; border: 1px solid var(--border); background: var(--bg);
+	color: var(--fg); cursor: pointer;
+}
+button:hover { background: var(--sidebar-bg); }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+button.primary { background: #1f883d; border-color: rgba(31,35,40,0.15); color: #fff; }
+button.primary:hover { background: #1a7f37; }
+button.approve { background: var(--accent); border-color: rgba(31,35,40,0.15); color: #fff; }
+button.approve:hover { background: #0757ba; }
+/* Comment bubble */
+#bubble {
+	position: fixed; display: none; z-index: 10; width: 320px;
+	background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+	box-shadow: 0 8px 24px rgba(140,149,159,0.3); padding: 10px;
+}
+#bubble select { font: inherit; font-size: 12px; margin-bottom: 6px; padding: 4px; border-radius: 6px; border: 1px solid var(--border); }
+#bubble textarea { min-height: 56px; }
+#bubble .row { display: flex; gap: 8px; margin-top: 8px; justify-content: flex-end; }
+/* Comment highlights via Custom Highlight API */
+::highlight(cmt-blocker) { background-color: rgba(207,34,46,0.18); text-decoration: underline; text-decoration-color: var(--blocker); }
+::highlight(cmt-suggestion) { background-color: rgba(154,103,0,0.18); text-decoration: underline; text-decoration-color: var(--suggestion); }
+::highlight(cmt-question) { background-color: rgba(130,80,223,0.18); text-decoration: underline; text-decoration-color: var(--question); }
+::highlight(cmt-pending) { background-color: rgba(9,105,218,0.22); }
+/* Modal */
+#modal-overlay {
+	position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+	background: rgba(31,35,40,0.4); z-index: 50;
+}
+#modal-overlay.show { display: flex; }
+#modal {
+	background: var(--bg); border-radius: 10px; box-shadow: 0 12px 32px rgba(140,149,159,0.4);
+	padding: 20px; width: 400px; max-width: 90vw;
+}
+#modal h3 { margin: 0 0 8px; font-size: 15px; }
+#modal p { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+#modal textarea { min-height: 64px; margin-bottom: 12px; }
+#modal .row { display: flex; gap: 8px; justify-content: flex-end; }
+#flash { background-color: var(--suggestion-bg); transition: background-color 1.2s; }
+/* Done overlay */
+#done {
+	position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+	background: rgba(255,255,255,0.9); z-index: 100; flex-direction: column; gap: 8px;
+}
+#done.show { display: flex; }
+#done .big { font-size: 20px; font-weight: 600; }
+#done .sub { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+	<span class="dot" id="status-dot"></span>
+	<h1>${escapeHtml(session.title)}</h1>
+	<span class="path">${escapeHtml(session.path)}</span>
+</header>
+<div id="layout">
+	<div id="doc"><article id="article">${session.docHtml}</article></div>
+	<div id="sidebar">
+		<div class="pane">
+			<label for="overall">Overall feedback</label>
+			<textarea id="overall" placeholder="Feedback on the document as a whole…"></textarea>
+			<div id="focus-box"></div>
+			<h2 style="margin-top:18px">Comments (<span id="c-count">0</span>)</h2>
+			<ul id="comment-list"></ul>
+		</div>
+	</div>
+</div>
+<footer>
+	<span class="count" id="f-count">No comments yet</span>
+	<button id="btn-cancel">Cancel review</button>
+	<button id="btn-approve" class="approve">Approve</button>
+	<button id="btn-submit" class="primary" disabled>Submit feedback</button>
+</footer>
+<div id="bubble">
+	<select id="b-sev">
+		<option value="suggestion">Suggestion</option>
+		<option value="blocker">Blocker</option>
+		<option value="question">Question</option>
+	</select>
+	<textarea id="b-text" placeholder="Type your comment… (Ctrl+Enter to add)"></textarea>
+	<div class="row">
+		<button id="b-add" class="primary">Add comment</button>
+	</div>
+</div>
+<div id="modal-overlay">
+	<div id="modal">
+		<h3 id="modal-title"></h3>
+		<p id="modal-body"></p>
+		<textarea id="modal-reason" placeholder="Why are you cancelling? (optional)"></textarea>
+		<div class="row">
+			<button id="modal-no"></button>
+			<button id="modal-yes"></button>
+		</div>
+	</div>
+</div>
+<div id="done">
+	<div class="big" id="done-title">Feedback sent</div>
+	<div class="sub">You can close this tab and return to the agent.</div>
+</div>
+<script id="boot" type="application/json">${jsonForScript(boot)}</script>
+<script>
+(function () {
+	"use strict";
+	var boot = JSON.parse(document.getElementById("boot").textContent);
+	var article = document.getElementById("article");
+	var KEY = "pi-doc-review:" + boot.sessionId;
+
+	// ----- state -----------------------------------------------------------
+	var comments = []; // {id, severity, lineStart, lineEnd, quotedText, comment, section, ranges: [Range]}
+	var editingRange = null; // Range being commented on
+
+	// ----- section chain precompute -----------------------------------------
+	(function tagSections() {
+		var chain = [];
+		var walker = document.createTreeWalker(article, NodeFilter.SHOW_ELEMENT);
+		var el;
+		while ((el = walker.nextNode())) {
+			var tag = el.tagName.toLowerCase();
+			if (/^h[1-6]$/.test(tag)) {
+				el.dataset.section = chain.join(" > ");
+				chain.length = Number(tag.slice(1));
+				chain[Number(tag.slice(1)) - 1] = el.textContent.trim();
+				continue;
+			}
+			if (el.dataset && el.dataset.lineStart !== undefined) {
+				el.dataset.section = chain.join(" > ");
+			}
+		}
+	})();
+
+	// ----- persistence ------------------------------------------------------
+	function save() {
+		try {
+			var plain = comments.map(function (c) {
+				return { id: c.id, severity: c.severity, lineStart: c.lineStart, lineEnd: c.lineEnd, quotedText: c.quotedText, comment: c.comment, section: c.section };
+			});
+			var focusAnswers = {};
+			document.querySelectorAll(".focus-answer").forEach(function (ta) {
+				if (ta.value) focusAnswers[ta.dataset.q] = ta.value;
+			});
+			localStorage.setItem(KEY, JSON.stringify({
+				comments: plain,
+				overall: document.getElementById("overall").value,
+				focusAnswers: focusAnswers
+			}));
+		} catch (e) { /* storage may be unavailable */ }
+	}
+	function restore() {
+		try {
+			var raw = localStorage.getItem(KEY);
+			if (!raw) return;
+			var data = JSON.parse(raw);
+			document.getElementById("overall").value = data.overall || "";
+			if (data.focusAnswers) {
+				Object.keys(data.focusAnswers).forEach(function (q) {
+					var ta = document.querySelector('.focus-answer[data-q="' + cssEscape(q) + '"]');
+					if (ta) ta.value = data.focusAnswers[q];
+				});
+			}
+			(data.comments || []).forEach(function (c) { addComment(c, null); });
+		} catch (e) { /* ignore corrupt state */ }
+	}
+
+	// ----- focus questions ---------------------------------------------------
+	function buildFocus() {
+		var box = document.getElementById("focus-box");
+		if (!boot.focus || !boot.focus.length) return;
+		var html = '<label>Agent focus questions</label>';
+		boot.focus.forEach(function (q, i) {
+			html += '<div class="focus-item"><div class="q">' + escapeHtml(String(i + 1) + ". " + q) + '</div>' +
+				'<textarea class="focus-answer" data-q="' + escapeHtml(q) + '" placeholder="Your answer…"></textarea></div>';
+		});
+		box.innerHTML = html;
+		box.querySelectorAll("textarea").forEach(function (ta) {
+			ta.addEventListener("input", save);
+		});
+	}
+
+	// ----- selection → anchor -------------------------------------------------
+	function stampedAncestor(node) {
+		var el = node && node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+		while (el && el !== article) {
+			if (el.dataset && el.dataset.lineStart !== undefined) return el;
+			el = el.parentElement;
+		}
+		return null;
+	}
+	function anchorFromSelection(sel) {
+		if (!sel.rangeCount || sel.isCollapsed) return null;
+		var range = sel.getRangeAt(0);
+		if (!article.contains(range.startContainer) || !article.contains(range.endContainer)) return null;
+		var startEl = stampedAncestor(range.startContainer);
+		var endEl = stampedAncestor(range.endContainer);
+		if (!startEl || !endEl) return null;
+		var lineStart = Math.min(Number(startEl.dataset.lineStart), Number(endEl.dataset.lineStart));
+		var lineEnd = Math.max(Number(startEl.dataset.lineEnd), Number(endEl.dataset.lineEnd));
+		var quoted = sel.toString().replace(/\\s+/g, " ").trim();
+		if (!quoted) return null;
+		var section = endEl.dataset.section || startEl.dataset.section || "";
+		return { range: range, lineStart: lineStart, lineEnd: lineEnd, quotedText: quoted, section: section };
+	}
+
+	// ----- comment bubble ------------------------------------------------------
+	var bubble = document.getElementById("bubble");
+	var bSev = document.getElementById("b-sev");
+	var bText = document.getElementById("b-text");
+	var bAdd = document.getElementById("b-add");
+
+	document.addEventListener("mouseup", function (e) {
+		// Interactions inside the bubble (typing, clicking Add) collapse the
+		// selection — don't treat that as "selection gone".
+		if (bubble.contains(e.target)) return;
+		setTimeout(function () {
+			var anchor = anchorFromSelection(window.getSelection());
+			if (!anchor) { hideBubble(); return; }
+			editingRange = anchor;
+			var rect = anchor.range.getBoundingClientRect();
+			bubble.style.display = "block";
+			var top = rect.bottom + 8;
+			var left = Math.max(8, rect.left);
+			bubble.style.top = top + "px";
+			bubble.style.left = left + "px";
+			// Keep the selection visible while the comment box has focus —
+			// focusing the textarea clears the native selection.
+			if (window.Highlight) {
+				try { CSS.highlights.set("cmt-pending", new Highlight(anchor.range)); } catch (err) { /* range invalid */ }
+			}
+			bText.focus();
+		}, 0);
+	});
+	function hideBubble() {
+		bubble.style.display = "none";
+		editingRange = null;
+		if (window.Highlight) { try { CSS.highlights.delete("cmt-pending"); } catch (err) {} }
+	}
+	document.addEventListener("keydown", function (e) {
+		if (e.key === "Escape" && bubble.style.display === "block") hideBubble();
+	});
+
+	function addComment(from, range) {
+		var c = {
+			id: "c" + Date.now() + Math.random().toString(36).slice(2, 7),
+			severity: from.severity,
+			lineStart: from.lineStart,
+			lineEnd: from.lineEnd,
+			quotedText: from.quotedText,
+			comment: from.comment,
+			section: from.section
+		};
+		comments.push(c);
+		if (range) {
+			c.ranges = [range];
+			applyHighlight(c);
+		}
+		renderComments();
+		save();
+	}
+
+	bAdd.addEventListener("click", function () {
+		var text = bText.value.trim();
+		if (!text || !editingRange) return;
+		addComment({
+			severity: bSev.value,
+			lineStart: editingRange.lineStart,
+			lineEnd: editingRange.lineEnd,
+			quotedText: editingRange.quotedText,
+			comment: text,
+			section: editingRange.section
+		}, editingRange.range);
+		bText.value = "";
+		hideBubble();
+		window.getSelection().removeAllRanges();
+	});
+	bText.addEventListener("keydown", function (e) {
+		if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); bAdd.click(); }
+	});
+
+	// ----- highlights ------------------------------------------------------------
+	function applyHighlight(c) {
+		if (!window.Highlight || !c.ranges) return;
+		try {
+			CSS.highlights.set("cmt-" + c.id, new Highlight(...c.ranges));
+		} catch (e) { /* range no longer valid */ }
+	}
+	function removeHighlight(c) {
+		if (window.Highlight) { try { CSS.highlights.delete("cmt-" + c.id); } catch (e) {} }
+	}
+
+	// ----- comment list ------------------------------------------------------------
+	function sevChip(sev) {
+		return '<span class="sev sev-' + sev + '">' + sev + "</span>";
+	}
+	function renderComments() {
+		var list = document.getElementById("comment-list");
+		list.innerHTML = comments.map(function (c, i) {
+			var lines = c.lineStart === c.lineEnd ? "L" + c.lineStart : "L" + c.lineStart + "–" + c.lineEnd;
+			return '<li data-idx="' + i + '">' +
+				'<div class="meta">' + sevChip(c.severity) +
+				'<span class="lines">' + lines + (c.section ? " · " + escapeHtml(c.section) : "") + "</span>" +
+				'<button class="del" title="Delete comment">✕</button></div>' +
+				(c.quotedText ? '<div class="quote">"' + escapeHtml(truncate(c.quotedText, 120)) + '"</div>' : "") +
+				'<div class="text">' + escapeHtml(c.comment) + "</div>" +
+				"</li>";
+		}).join("");
+		list.querySelectorAll(".del").forEach(function (btn) {
+			btn.addEventListener("click", function () {
+				var li = btn.closest("li");
+				var c = comments[Number(li.dataset.idx)];
+				removeHighlight(c);
+				comments = comments.filter(function (x) { return x !== c; });
+				renderComments();
+				save();
+			});
+		});
+		list.querySelectorAll("li").forEach(function (li) {
+			li.addEventListener("mouseenter", function () {
+				var c = comments[Number(li.dataset.idx)];
+				if (!c || !c.ranges || !c.ranges.length) return;
+				var el = c.ranges[0].startContainer.parentElement;
+				if (el) {
+					el.scrollIntoView({ behavior: "smooth", block: "center" });
+					el.id = "";
+					el.classList.add("flash");
+					setTimeout(function () { el.classList.remove("flash"); }, 300);
+				}
+			});
+		});
+		var n = comments.length;
+		document.getElementById("c-count").textContent = String(n);
+		document.getElementById("f-count").textContent =
+			n === 0 ? "No comments yet" : n === 1 ? "1 comment" : n + " comments";
+		updateButtons();
+	}
+	function truncate(s, n) {
+		return s.length > n ? s.slice(0, n - 1) + "…" : s;
+	}
+	function updateButtons() {
+		var hasOverall = document.getElementById("overall").value.trim().length > 0;
+		document.getElementById("btn-submit").disabled = comments.length === 0 && !hasOverall;
+	}
+	document.getElementById("overall").addEventListener("input", function () {
+		updateButtons();
+		save();
+	});
+
+	// ----- in-page modal (no native prompt/confirm) -------------------------
+	function showModal(opts) {
+		return new Promise(function (resolve) {
+			var ov = document.getElementById("modal-overlay");
+			document.getElementById("modal-title").textContent = opts.title;
+			var body = document.getElementById("modal-body");
+			if (opts.body) { body.style.display = ""; body.textContent = opts.body; }
+			else { body.style.display = "none"; }
+			var reason = document.getElementById("modal-reason");
+			if (opts.reason) { reason.style.display = ""; reason.value = ""; }
+			else { reason.style.display = "none"; }
+			document.getElementById("modal-yes").textContent = opts.yes;
+			document.getElementById("modal-no").textContent = opts.no;
+			ov.classList.add("show");
+			if (opts.reason) reason.focus();
+			function done(val) {
+				ov.classList.remove("show");
+				document.getElementById("modal-yes").removeEventListener("click", onYes);
+				document.getElementById("modal-no").removeEventListener("click", onNo);
+				document.removeEventListener("keydown", onKey);
+				resolve(val);
+			}
+			function onYes() { done({ confirmed: true, reason: reason.value.trim() }); }
+			function onNo() { done({ confirmed: false }); }
+			function onKey(e) { if (e.key === "Escape") done({ confirmed: false }); }
+			document.getElementById("modal-yes").addEventListener("click", onYes);
+			document.getElementById("modal-no").addEventListener("click", onNo);
+			document.addEventListener("keydown", onKey);
+		});
+	}
+
+	// ----- submit / approve / cancel ---------------------------------------------------
+	function payload(action) {
+		var focusAnswers = {};
+		document.querySelectorAll(".focus-answer").forEach(function (ta) {
+			if (ta.value) focusAnswers[ta.dataset.q] = ta.value;
+		});
+		return {
+			sessionId: boot.sessionId,
+			token: boot.token,
+			action: action,
+			overallFeedback: document.getElementById("overall").value.trim() || undefined,
+			focusAnswers: focusAnswers,
+			comments: comments.map(function (c) {
+				return { id: c.id, severity: c.severity, lineStart: c.lineStart, lineEnd: c.lineEnd, quotedText: c.quotedText, comment: c.comment, section: c.section };
+			})
+		};
+	}
+	function finish(title) {
+		localStorage.removeItem(KEY);
+		document.getElementById("done-title").textContent = title;
+		document.getElementById("done").classList.add("show");
+		document.querySelectorAll("button, textarea, select").forEach(function (el) { el.disabled = true; });
+	}
+	function send(action) {
+		fetch("/submit", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(payload(action))
+		}).then(function (r) {
+			if (r.ok) {
+				finish(action === "approve" ? "Approved" : action === "cancel" ? "Review cancelled" : "Feedback sent");
+			} else {
+				alert("Could not submit review (HTTP " + r.status + "). The review may have been closed by the agent.");
+			}
+		}).catch(function () {
+			alert("Could not reach the review server. The agent session may have ended.");
+		});
+	}
+	document.getElementById("btn-submit").addEventListener("click", function () { send("submit"); });
+	document.getElementById("btn-approve").addEventListener("click", function () {
+		if (comments.length === 0) { send("approve"); return; }
+		showModal({
+			title: "Approve with " + comments.length + " open comment" + (comments.length === 1 ? "" : "s") + "?",
+			body: "Your comments will be included with the approval.",
+			yes: "Approve",
+			no: "Go back"
+		}).then(function (m) {
+			if (m.confirmed) send("approve");
+		});
+	});
+	document.getElementById("btn-cancel").addEventListener("click", function () {
+		showModal({
+			title: "Cancel this review?",
+			body: "The agent will be told the review was cancelled and will wait for your next instruction.",
+			reason: true,
+			yes: "Cancel review",
+			no: "Keep reviewing"
+		}).then(function (m) {
+			if (!m.confirmed) return;
+			var p = payload("cancel");
+			p.overallFeedback = m.reason || p.overallFeedback;
+			localStorage.removeItem(KEY);
+			finish("Review cancelled");
+			fetch("/submit", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(p)
+			});
+		});
+	});
+
+	// ----- helpers ---------------------------------------------------------
+	function escapeHtml(s) {
+		return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+	}
+	function cssEscape(s) {
+		return window.CSS.escape ? CSS.escape(s) : s.replace(/"/g, "&quot;");
+	}
+
+	// ----- boot ---------------------------------------------------------------
+	buildFocus();
+	restore();
+	renderComments();
+})();
+</script>
+</body>
+</html>`;
+}
+
+function escapeHtml(s: string): string {
+	return s
+		.replace(/&/g, "&amp;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;")
+		.replace(/"/g, "&quot;");
+}
