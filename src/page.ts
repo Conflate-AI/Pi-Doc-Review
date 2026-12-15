@@ -190,7 +190,7 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 #prev-list .vbtn { font-size: 11px; padding: 2px 10px; }
 #prev-list .vbtn.active-v { background: var(--primary-bg); color: #fff; border-color: transparent; }
 #prev-list .vbtn.active-r { background: var(--blocker); color: #fff; border-color: transparent; }
-#btn-accept-all { width: 100%; margin-top: 8px; font-size: 12px; }
+#btn-accept-all { font-size: 11px; padding: 2px 10px; font-weight: 500; }
 /* Modal */
 #modal-overlay {
 	position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
@@ -205,7 +205,8 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 #modal p { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
 #modal textarea { min-height: 64px; margin-bottom: 12px; }
 #modal .row { display: flex; gap: 8px; justify-content: flex-end; }
-#flash { background-color: var(--suggestion-bg); transition: background-color 1.2s; }
+.flash { animation: flashfade 1.6s ease-out; }
+@keyframes flashfade { 0% { background-color: var(--suggestion-bg); } 100% { background-color: transparent; } }
 /* Done overlay */
 #done {
 	position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
@@ -236,9 +237,11 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 			<textarea id="overall" placeholder="Feedback on the document as a whole…"></textarea>
 			<div id="focus-box"></div>
 			<div id="prev-box" style="display:none">
-				<h2>Previous round (<span id="prev-count">0</span>)</h2>
+				<h2 style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+					<span>Previous round (<span id="prev-count">0</span>)</span>
+					<button id="btn-accept-all" style="display:none">Accept claims</button>
+				</h2>
 				<ul id="prev-list"></ul>
-				<button id="btn-accept-all" style="display:none">Accept agent claims</button>
 			</div>
 			<h2 style="margin-top:18px">Comments (<span id="c-count">0</span>)</h2>
 			<ul id="comment-list"></ul>
@@ -367,6 +370,56 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 		return rangeFor(m.index, m.index + m[0].length);
 	}
 
+	function flashEl(el) {
+		if (!el) return;
+		el.classList.remove("flash");
+		void el.offsetWidth;
+		el.classList.add("flash");
+		el.scrollIntoView({ behavior: "smooth", block: "center" });
+	}
+
+	// Best-guess location for a quote that no longer exists verbatim: score
+	// every block by word overlap and return the closest if it clears a third.
+	function fuzzyLocate(quoted) {
+		var qWords = quoted.toLowerCase().split(/\s+/).filter(function (w) { return w.length > 2; });
+		if (!qWords.length) return null;
+		var best = null, bestScore = 0;
+		var blocks = article.querySelectorAll("[data-line-start]");
+		blocks.forEach(function (b) {
+			var seen = {};
+			var hits = 0;
+			(b.textContent || "").toLowerCase().split(/\s+/).forEach(function (w) {
+				if (qWords.indexOf(w) !== -1 && !seen[w]) { seen[w] = 1; hits++; }
+			});
+			var score = hits / qWords.length;
+			if (score > bestScore || (score === bestScore && best && (b.textContent || "").length < (best.textContent || "").length)) {
+				bestScore = score;
+				best = b;
+			}
+		});
+		return bestScore >= 0.34 ? best : null;
+	}
+
+	function sectionHeadingEl(pc) {
+		if (!pc.section) return null;
+		var parts = pc.section.split(" > ");
+		var last = parts[parts.length - 1].trim().toLowerCase();
+		var heads = article.querySelectorAll("h1, h2, h3, h4, h5, h6");
+		for (var i = 0; i < heads.length; i++) {
+			if ((heads[i].textContent || "").trim().toLowerCase() === last) return heads[i];
+		}
+		return null;
+	}
+
+	// Previous comment → exact quote, else fuzzy block, else section heading.
+	function showPrevLocation(pc) {
+		var r = findQuoteRange(pc.quotedText);
+		if (r) { flashEl(r.startContainer.parentElement); return; }
+		var block = fuzzyLocate(pc.quotedText);
+		if (block) { flashEl(block); return; }
+		flashEl(sectionHeadingEl(pc));
+	}
+
 	function claimHtml(pc) {
 		if (!pc.agentClaim) return "No agent claim";
 		var st = pc.agentClaim.status;
@@ -393,6 +446,12 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 			}
 			bv.addEventListener("click", function () { prevVerdicts[pc.id] = "verified"; paint(); save(); });
 			br.addEventListener("click", function () { prevVerdicts[pc.id] = "reopened"; paint(); save(); });
+			li.style.cursor = "pointer";
+			li.title = "Show where this was";
+			li.addEventListener("click", function (ev) {
+				if (ev.target.closest("button")) return;
+				showPrevLocation(pc);
+			});
 			paint();
 			list.appendChild(li);
 		});
@@ -629,15 +688,13 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 			});
 		});
 		list.querySelectorAll("li").forEach(function (li) {
-			li.addEventListener("mouseenter", function () {
+			li.style.cursor = "pointer";
+			li.title = "Show in document";
+			li.addEventListener("click", function (ev) {
+				if (ev.target.closest("button")) return;
 				var c = comments[Number(li.dataset.idx)];
-				if (!c || !c.ranges || !c.ranges.length) return;
-				var el = c.ranges[0].startContainer.parentElement;
-				if (el) {
-					el.scrollIntoView({ behavior: "smooth", block: "center" });
-					el.id = "";
-					el.classList.add("flash");
-					setTimeout(function () { el.classList.remove("flash"); }, 300);
+				if (c && c.ranges && c.ranges.length) {
+					flashEl(c.ranges[0].startContainer.parentElement);
 				}
 			});
 		});
