@@ -642,7 +642,8 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 			if (window.Highlight) {
 				try { CSS.highlights.set("cmt-pending", new Highlight(anchor.range)); } catch (err) { /* range invalid */ }
 			}
-			bText.focus();
+			// no focus steal: the native selection stays live so the
+			// reviewer can copy it (Ctrl+C) before commenting
 		}, 0);
 	});
 	function hideBubble() {
