@@ -270,6 +270,7 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 	</select>
 	<textarea id="b-text" placeholder="Type your comment… (Ctrl+Enter to add)"></textarea>
 	<div class="row">
+		<button id="b-copy">Copy text</button>
 		<button id="b-add" class="primary">Add comment</button>
 	</div>
 </div>
@@ -689,6 +690,14 @@ header .round-chip { font-size: 11px; font-weight: 600; color: var(--accent); bo
 		window.getSelection().removeAllRanges();
 	});
 	bText.addEventListener("input", function () { autoGrow(bText, 160); });
+	document.getElementById("b-copy").addEventListener("click", function () {
+		if (!editingRange) return;
+		var btn = this;
+		navigator.clipboard.writeText(editingRange.quotedText).then(function () {
+			btn.textContent = "Copied";
+			setTimeout(function () { btn.textContent = "Copy text"; }, 1200);
+		}).catch(function () { /* clipboard unavailable */ });
+	});
 	bText.addEventListener("keydown", function (e) {
 		if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); bAdd.click(); }
 	});
